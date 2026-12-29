@@ -1,3 +1,4 @@
+
 name: Build Chapolin PS2 ELF
 
 on:
@@ -9,18 +10,29 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ps2dev/ps2dev:latest
-    env:
-      PS2DEV: /usr/local/ps2dev
-      PS2SDK: /usr/local/ps2dev/ps2sdk
-      PATH: /usr/local/ps2dev/bin:/usr/local/ps2dev/ee/bin:/usr/local/ps2dev/iop/bin:/usr/local/ps2dev/dvp/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
     steps:
-      - name: Baixar código do repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
-      - name: Compilar ELF para PlayStation 2
-        run: make clean && make
-      - name: Publicar ELF compilado
+
+      - name: Instalar ferramentas
+        run: |
+          apt-get update
+          apt-get install -y make build-essential
+
+      - name: Verificar PS2SDK
+        run: |
+          command -v make
+          echo "PS2SDK=$PS2SDK"
+          ls "$PS2SDK/samples"
+
+      - name: Compilar jogo
+        run: |
+          make clean
+          make
+
+      - name: Publicar ELF
         uses: actions/upload-artifact@v4
         with:
-          name: chapolin-arena-ps2-elf
+          name: CHAPOLIN-ARENA-PS2
           path: chapolin_arena.elf
-          if-no-files-found: error
