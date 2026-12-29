@@ -1,5 +1,5 @@
 
-name: Build Chapolin PS2 ELF
+name: Build Chapolin PS2
 
 on:
   push:
@@ -7,32 +7,23 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    container:
-      image: ps2dev/ps2dev:latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Instalar ferramentas
+      - name: Instalar make
         run: |
-          apt-get update
-          apt-get install -y make build-essential
+          sudo apt-get update
+          sudo apt-get install -y make git cmake build-essential
 
-      - name: Verificar PS2SDK
+      - name: Configurar PS2DEV
         run: |
-          command -v make
-          echo "PS2SDK=$PS2SDK"
-          ls "$PS2SDK/samples"
+          git clone https://github.com/ps2dev/ps2dev.git "$HOME/ps2dev"
+          echo "PS2DEV=$HOME/ps2dev" >> $GITHUB_ENV
 
-      - name: Compilar jogo
+      - name: Compilar
         run: |
           make clean
           make
-
-      - name: Publicar ELF
-        uses: actions/upload-artifact@v4
-        with:
-          name: CHAPOLIN-ARENA-PS2
-          path: chapolin_arena.elf
