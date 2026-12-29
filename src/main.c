@@ -24,7 +24,7 @@ static V v(float x, float y, float z) { V p = {x, y, z}; return p; }
 /* camera: olha para +z, um pouco inclinada para baixo */
 static int project(V p, float *sx, float *sy, int *sz)
 {
-    float rx = p.x - cam_x, ry = p.y - 6.0f, rz = p.z + 15.0f;
+    float rx = p.x - cam_x, ry = p.y - 7.5f, rz = p.z + 21.0f;
     float d = rz * 0.969f - ry * 0.247f;
     float up = ry * 0.969f + rz * 0.247f;
     if (d < 1.0f) return 0;
@@ -41,6 +41,17 @@ static void tri(V a, V b, V c, u64 col)
         gsKit_prim_triangle_3d(gs, x1, y1, z1, x2, y2, z2, x3, y3, z3, col);
 }
 static void quad(V a, V b, V c, V d, u64 col) { tri(a, b, c, col); tri(a, c, d, col); }
+static void gtri(V a, V b, V c, u64 ca, u64 cb, u64 cc)
+{
+    float x1, y1, x2, y2, x3, y3; int z1, z2, z3;
+    if (project(a, &x1, &y1, &z1) && project(b, &x2, &y2, &z2) && project(c, &x3, &y3, &z3))
+        gsKit_prim_triangle_gouraud_3d(gs, x1, y1, z1, x2, y2, z2, x3, y3, z3, ca, cb, cc);
+}
+/* a,b em cima com cor "top"; c,d embaixo com cor "bot" */
+static void gquad(V a, V b, V c, V d, u64 top, u64 bot)
+{
+    gtri(a, b, c, top, top, bot); gtri(a, c, d, top, bot, bot);
+}
 
 /* ponto local do personagem -> mundo */
 static V W(float x, float y, float z)
@@ -99,7 +110,9 @@ static void rock(const Plat *p, float deep)
         V D = v(cx+hx*k*cosf(n), p->y-deep*k, cz+hz*k*sinf(n));
         int l = 62 - (int)(22*cosf(a+0.8f)) + (i&1)*12;
         tri(v(cx,p->y,cz), A, B, (i&1) ? RGB(132,124,150) : RGB(116,108,136));
-        quad(A, B, D, C, RGB(l, l-6, l+18));
+        gquad(A, B, D, C, RGB(l+40, l+32, l+58), RGB(l/2, l/2-4, l/2+14));
+        V E = v(A.x, A.y-0.25f-(i%3)*0.12f, A.z-0.03f), F = v(B.x, B.y-0.3f, B.z-0.03f);
+        gquad(A, B, F, E, RGB(120,190,80), RGB(50,110,55));
         tri(C, D, v(cx, p->y-deep*1.3f, cz), RGB(l/2, l/2, l/2+14));
     }
 }
@@ -112,23 +125,24 @@ static void rect(float x0, float y0, float x1, float y1, float z, u64 c)
 static void draw_map(void)
 {
     int i, k;
-    rect(-20,-12,20,18, 10, RGB(46,54,70));               /* paredao */
-    for (i = 0; i < 26; i++) {                            /* quedas d'agua */
-        float x = -13 + i + ((i > 8) ? 1.5f : 0) - ((i > 17) ? 0.5f : 0);
-        if (i == 4 || i == 5 || i == 19) continue;        /* frestas de rocha */
-        rect(x, -12, x+1.05f, 18, 9.8f, (i&1) ? RGB(96,168,205) : RGB(130,196,226));
+    gquad(v(-28,18,10), v(28,18,10), v(28,-14,10), v(-28,-14,10), RGB(90,110,135), RGB(20,24,42));
+    for (i = 0; i < 34; i++) {                            /* quedas d'agua */
+        float x = -17 + i;
+        if (i == 6 || i == 7 || i == 24 || i == 25) continue;        /* frestas de rocha */
+        gquad(v(x,18,9.8f), v(x+1.02f,18,9.8f), v(x+1.02f,-14,9.8f), v(x,-14,9.8f),
+              (i&1) ? RGB(150,215,240) : RGB(190,235,250), (i&1) ? RGB(30,80,130) : RGB(50,110,160));
         for (k = 0; k < 4; k++) {                         /* espuma caindo */
             float y = 16 - fmodf(t*9 + k*7 + i*3.7f, 28);
             rect(x+0.25f, y, x+0.65f, y+2.4f, 9.6f, RGB(225,245,255));
         }
     }
-    for (i = 0; i < 24; i++) {                            /* nevoa */
-        float x = -13 + i*1.1f, y = -4 + 0.5f*sinf(t*2+i);
-        tri(v(x-1.2f,-9,7), v(x,y,7), v(x+1.2f,-9,7), RGB(200,232,245));
+    for (i = 0; i < 32; i++) {                            /* nevoa */
+        float x = -17 + i*1.1f, y = -4 + 0.5f*sinf(t*2+i);
+        gtri(v(x-1.4f,-10,7), v(x,y,7), v(x+1.4f,-10,7), RGB(235,250,255), RGB(120,175,205), RGB(235,250,255));
     }
     for (i = 0; i < 4; i++) rock(&plats[i], i < 2 ? 3.5f : 1.8f);
     for (i = 0; i < 9; i++) {                             /* folhas de palmeira */
-        float a = -0.4f + i*0.48f, x = cam_x - 5.6f;
+        float a = -0.4f + i*0.48f, x = cam_x - 8.6f;
         tri(v(x,0.6f,-4), v(x+2.3f*cosf(a), 0.6f+1.4f*sinf(a), -4),
             v(x+1.3f*cosf(a+0.3f), 0.6f+1.2f*sinf(a+0.3f), -4), (i&1) ? RGB(30,120,60) : RGB(60,160,70));
     }
@@ -266,6 +280,20 @@ static void digit(float x, float y, int n)
 }
 static const u8 cor[4][3] = {{200,25,45},{240,170,20},{30,180,210},{60,190,70}};
 
+static void shadow(const Fighter *p)
+{
+    float g = -100;
+    int i;
+    for (i = 0; i < 4; i++)
+        if (p->x >= plats[i].x0 && p->x <= plats[i].x1 && plats[i].y <= p->y + 0.1f && plats[i].y > g)
+            g = plats[i].y;
+    if (g < -50) return;
+    for (i = 0; i < 8; i++) {
+        float a = i * 0.7854f, n = a + 0.7854f;
+        tri(v(p->x, g+0.03f, 0), v(p->x+0.65f*cosf(a), g+0.03f, 0.5f*sinf(a)),
+            v(p->x+0.65f*cosf(n), g+0.03f, 0.5f*sinf(n)), RGB(48,42,66));
+    }
+}
 static void hud(void)
 {
     int i, s = (int)clock_left;
@@ -288,8 +316,8 @@ static void hud(void)
 static void respawn(int i)
 {
     fighter_reset(&f[i]);
-    f[i].x = (i & 1) ? 4.0f : -4.0f;
-    f[i].z = (i > 1) ? 0.8f : -0.5f;
+    f[i].x = (i & 1) ? 3.0f + i : -3.0f - i;
+    f[i].z = 0; yaw[i] = (i & 1) ? -2.1f : 2.1f;
     stun[i] = atk[i] = spc[i] = dsh[i] = 0;
 }
 static void restart(void)
@@ -362,7 +390,7 @@ int main(void)
 
     while (1) {
         u16 held = 0, hit = 0;
-        float mx = 0, mz = 0, len;
+        float mx = 0, len;
         int st = padGetState(0, 0);
 
         if (st == PAD_STATE_STABLE && !analog_set) {
@@ -374,17 +402,15 @@ int main(void)
             old = held;
             if ((pad.mode >> 4) == 7) {
                 if (abs(pad.ljoy_h - 128) > 40) mx = (pad.ljoy_h - 128) / 127.0f;
-                if (abs(pad.ljoy_v - 128) > 40) mz = (128 - pad.ljoy_v) / 127.0f;
+                
             }
         }
         if (held & PAD_LEFT) mx = -1;
         if (held & PAD_RIGHT) mx = 1;
-        if (held & PAD_UP) mz = 1;
-        if (held & PAD_DOWN) mz = -1;
-        if (hit & PAD_START) restart();
+                        if (hit & PAD_START) restart();
         for (i = 0; i < 4 && clock_left > 0; i++) {
             Fighter *p = &f[i];
-            float ax = mx, az = mz;
+            float ax = mx, az = 0;
             int jump = 0, a = 0, sp = 0, da = 0;
             if (i == 0) {
                 jump = hit & PAD_CROSS; a = hit & PAD_SQUARE;
@@ -397,7 +423,7 @@ int main(void)
                     if (j != i && d < best) { best = d; dx = f[j].x-p->x; dy = f[j].y-p->y; dz = f[j].z-p->z; }
                 }
                 ax = fabsf(dx) > 1.0f ? (dx > 0 ? 0.5f : -0.5f) : 0;
-                az = fabsf(dz) > 0.5f ? (dz > 0 ? 0.4f : -0.4f) : 0;
+                az = 0; (void)dz;
                 a = best < 1.6f && rand() % 40 == 0;
                 jump = (p->grounded && ((dy > 1.5f && rand() % 30 == 0) ||
                         !ground_at(p->x + ax*1.5f, p->z, p->y))) ||
@@ -407,8 +433,8 @@ int main(void)
             if (len > 1) { ax /= len; az /= len; len = 1; }
             if (stun[i] > 0) stun[i] -= dt;
             else {
-                if (len > 0) yaw[i] = atan2f(ax, az);
-                if (i && a) yaw[i] = atan2f(ax, az + 0.001f);
+                if (ax != 0) yaw[i] = ax > 0 ? 2.1f : -2.1f;
+                
                 p->velocity_x = ax * 6.0f; p->velocity_z = az * 5.0f;
                 if (jump && (p->grounded || p->jump_count < 2)) {
                     p->jump_count = p->grounded ? 1 : 2;
@@ -418,7 +444,7 @@ int main(void)
                 if (sp && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
                 if (da && dsh[i] <= 0) dsh[i] = 0.2f;
                 if (dsh[i] > 0) {
-                    p->velocity_x = sinf(yaw[i]) * 18.0f; p->velocity_z = cosf(yaw[i]) * 18.0f;
+                    p->velocity_x = sinf(yaw[i]) * 18.0f; p->velocity_z = 0;
                     dsh[i] -= dt;
                 }
             }
@@ -435,6 +461,7 @@ int main(void)
         gsKit_clear(gs, RGB(46,54,70));
         draw_map();
         for (i = 0; i < 4; i++) {
+            shadow(&f[i]);
             org = v(f[i].x, f[i].y, f[i].z);
             yc = cosf(yaw[i]); ys = sinf(yaw[i]);
             team = RGB(cor[i][0],cor[i][1],cor[i][2]);
