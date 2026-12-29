@@ -258,7 +258,7 @@ static void video_init(void)
     gs->PSMZ = GS_PSMZ_16S;
     gs->DoubleBuffering = GS_SETTING_ON;
     gs->ZBuffering = GS_SETTING_ON;
-    gs->PrimAlphaEnable = GS_SETTING_ON;
+    gs->PrimAlphaEnable = GS_SETTING_OFF; /* so a aura usa brilho */
     dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC,
                 D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
@@ -338,7 +338,9 @@ int main(void)
         draw_map();
         draw_vampire(&f, run, attack > 0 ? sinf(attack * 3.1416f) : 0);
         if (special > 0) bats(special);
+        gs->PrimAlphaEnable = GS_SETTING_ON;
         draw_aura(&f);
+        gs->PrimAlphaEnable = GS_SETTING_OFF;
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
     }
