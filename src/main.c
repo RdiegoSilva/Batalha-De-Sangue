@@ -35,8 +35,11 @@ void fighter_update(Fighter *fighter, float delta_time)
 
 static void pad_init(void)
 {
+    /* Os modulos do controle precisam ser carregados antes do padInit. */
+    if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0) return;
+    if (SifLoadModule("rom0:PADMAN", 0, NULL) < 0) return;
     padInit(0);
-    padPortOpen(0, 0, pad_buffer);
+    if (padPortOpen(0, 0, pad_buffer) == 0) return;
     pad_ready = 1;
 }
 
@@ -58,8 +61,8 @@ int main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    init_scr();
     SifInitRpc(0);
+    init_scr();
     pad_init();
     fighter_reset(&chapolin);
 
@@ -69,17 +72,23 @@ int main(int argc, char *argv[])
     scr_printf("X: pulo | Quadrado: marreta | Triangulo: corneta\n");
     scr_printf("R1: dash | L1: evolucao (prototipo)\n");
 
+    u16 old_buttons = 0;
+
     while (1) {
         if (pad_read()) {
-            if (!(pad_status.btns & PAD_START)) {
+            u16 buttons = 0xffff ^ pad_status.btns;
+            u16 pressed = buttons & ~old_buttons; /* so o instante do aperto */
+            old_buttons = buttons;
+
+            if (pressed & PAD_START) {
                 game_state = GAME_FIGHT;
             }
             if (game_state == GAME_FIGHT) {
-                if (!(pad_status.btns & PAD_CROSS) && chapolin.grounded) {
+                if ((pressed & PAD_CROSS) && chapolin.grounded) {
                     chapolin.grounded = 0;
                     chapolin.velocity_y = 5.0f;
                 }
-                if (!(pad_status.btns & PAD_L1)) {
+                if (pressed & PAD_L1) {
                     chapolin.evolution = (Evolution)((chapolin.evolution + 1) % 3);
                 }
             }
