@@ -1,51 +1,26 @@
+name: Build Chapolin PS2 ELF
 
-name: Build Chapolin PS2
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: ps2dev/ps2dev:latest
+    container: ps2dev/ps2dev:latest
 
     steps:
-      - name: Baixar projeto
-        uses: actions/checkout@v4
+      - name: Instalar dependências
+        run: apk add --no-cache make gmp mpc1 mpfr4
 
-      - name: Configurar PS2SDK
-        run: |
-          export PS2DEV=/usr/local/ps2dev
-          export PS2SDK=$PS2DEV/ps2sdk
-          export GSKIT=$PS2DEV/gsKit
-          export PATH=$PATH:$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PS2SDK/bin
-          echo "PS2DEV=$PS2DEV" >> $GITHUB_ENV
-          echo "PS2SDK=$PS2SDK" >> $GITHUB_ENV
-          echo "GSKIT=$GSKIT" >> $GITHUB_ENV
-          echo "$PS2DEV/bin" >> $GITHUB_PATH
-          echo "$PS2DEV/ee/bin" >> $GITHUB_PATH
-          echo "$PS2DEV/iop/bin" >> $GITHUB_PATH
-          echo "$PS2DEV/dvp/bin" >> $GITHUB_PATH
-          echo "$PS2SDK/bin" >> $GITHUB_PATH
+      - uses: actions/checkout@v4
 
-      - name: Verificar SDK
-        run: |
-          test -f "$PS2SDK/samples/Makefile.eeglobal"
-          test -f "$PS2SDK/samples/Makefile.pref"
-          echo "PS2SDK encontrado!"
-
-      - name: Compilar jogo
+      - name: Compilar
         run: |
           make clean
           make
 
-      - name: Publicar ELF
+      - name: Salvar ELF
         uses: actions/upload-artifact@v4
         with:
-          name: Chapolin-PS2
-          path: |
-            **/*.elf
+          name: chapolin-arena-ps2-elf
+          path: chapolin_arena.elf
           if-no-files-found: error
