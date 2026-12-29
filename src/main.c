@@ -16,6 +16,7 @@ static char pad_buffer[256] __attribute__((aligned(64)));
 static struct padButtonStatus pad;
 static float cam_x = 0.0f, t = 0.0f;
 /* transformacao do personagem: posicao e giro */
+static u64 team;
 static V org; static float yc = 1.0f, ys = 0.0f;
 
 static V v(float x, float y, float z) { V p = {x, y, z}; return p; }
@@ -44,7 +45,7 @@ static void quad(V a, V b, V c, V d, u64 col) { tri(a, b, c, col); tri(a, c, d, 
 /* ponto local do personagem -> mundo */
 static V W(float x, float y, float z)
 {
-    return v(org.x + x * yc + z * ys, org.y + y, org.z - x * ys + z * yc);
+    return v(org.x + 0.7f*(x * yc + z * ys), org.y + 0.7f*y, org.z - 0.7f*(x * ys - z * yc));
 }
 static void ltri(V a, V b, V c, u64 col) { tri(W(a.x,a.y,a.z), W(b.x,b.y,b.z), W(c.x,c.y,c.z), col); }
 static void lquad(V a, V b, V c, V d, u64 col) { ltri(a, b, c, col); ltri(a, c, d, col); }
@@ -77,55 +78,59 @@ static void block(float x, float z, float y0, float y1, float w0, float d0,
     }
 }
 
-/* ---------- MAPA: patio de castelo gotico ---------- */
+/* ---------- MAPA: ilhas de pedra na cachoeira ---------- */
 typedef struct { float x0, x1, y, z0, z1; } Plat;
 static const Plat plats[] = {
-    {-9.0f, 9.0f, 0.0f, -3.0f, 3.0f},
-    {-7.0f, -3.5f, 2.6f, -1.2f, 1.2f},
-    { 3.5f,  7.0f, 2.6f, -1.2f, 1.2f},
-    {-1.8f,  1.8f, 4.8f, -1.2f, 1.2f},
+    {-8.0f, -0.6f, 0.0f, -2.5f, 2.5f},
+    { 1.4f,  8.0f, 0.0f, -2.2f, 2.5f},
+    { 0.2f,  5.8f, 3.8f, -1.5f, 1.8f},
+    {-7.6f, -3.6f, 3.0f, -1.3f, 1.3f},
 };
 
-static void slab(const Plat *p, float thick)
+static void rock(const Plat *p, float deep)
 {
-    float x, z, y = p->y, b = y - thick;
-    int i = 0, j;
-    for (x = p->x0; x < p->x1 - 0.01f; x += 1.0f, i++) {
-        float xe = x + 1.0f > p->x1 ? p->x1 : x + 1.0f;
-        for (z = p->z0, j = 0; z < p->z1 - 0.01f; z += 1.2f, j++)
-            quad(v(x,y,z), v(xe,y,z), v(xe,y,z+1.2f), v(x,y,z+1.2f),
-                 ((i + j) & 1) ? RGB(78,70,96) : RGB(102,92,122));
-        quad(v(x,y,p->z0), v(xe,y,p->z0), v(xe,b,p->z0), v(x,b,p->z0),
-             (i & 1) ? RGB(48,40,64) : RGB(60,50,78));
+    float cx = (p->x0+p->x1)/2, cz = (p->z0+p->z1)/2, hx = (p->x1-p->x0)/2, hz = (p->z1-p->z0)/2;
+    int i;
+    for (i = 0; i < 10; i++) {
+        float a = i*0.6283f, n = a + 0.6283f, j = (i&1) ? 0.55f : 0.8f, k = (i&1) ? 0.8f : 0.55f;
+        V A = v(cx+hx*1.08f*cosf(a), p->y, cz+hz*1.08f*sinf(a));
+        V B = v(cx+hx*1.08f*cosf(n), p->y, cz+hz*1.08f*sinf(n));
+        V C = v(cx+hx*j*cosf(a), p->y-deep*j, cz+hz*j*sinf(a));
+        V D = v(cx+hx*k*cosf(n), p->y-deep*k, cz+hz*k*sinf(n));
+        int l = 62 - (int)(22*cosf(a+0.8f)) + (i&1)*12;
+        tri(v(cx,p->y,cz), A, B, (i&1) ? RGB(132,124,150) : RGB(116,108,136));
+        quad(A, B, D, C, RGB(l, l-6, l+18));
+        tri(C, D, v(cx, p->y-deep*1.3f, cz), RGB(l/2, l/2, l/2+14));
     }
-    quad(v(p->x0,y,p->z0), v(p->x0,y,p->z1), v(p->x0,b,p->z1), v(p->x0,b,p->z0), RGB(36,30,50));
-    quad(v(p->x1,y,p->z0), v(p->x1,y,p->z1), v(p->x1,b,p->z1), v(p->x1,b,p->z0), RGB(36,30,50));
+}
+
+static void rect(float x0, float y0, float x1, float y1, float z, u64 c)
+{
+    quad(v(x0,y1,z), v(x1,y1,z), v(x1,y0,z), v(x0,y0,z), c);
 }
 
 static void draw_map(void)
 {
-    int i;
-    for (i = 0; i < 20; i++) {          /* lua cheia */
-        float a = i * 0.31416f, n = a + 0.31416f;
-        tri(v(7,11,14), v(7+2*cosf(a),11+2*sinf(a),14), v(7+2*cosf(n),11+2*sinf(n),14), RGB(225,220,190));
+    int i, k;
+    rect(-20,-12,20,18, 10, RGB(46,54,70));               /* paredao */
+    for (i = 0; i < 26; i++) {                            /* quedas d'agua */
+        float x = -13 + i + ((i > 8) ? 1.5f : 0) - ((i > 17) ? 0.5f : 0);
+        if (i == 4 || i == 5 || i == 19) continue;        /* frestas de rocha */
+        rect(x, -12, x+1.05f, 18, 9.8f, (i&1) ? RGB(96,168,205) : RGB(130,196,226));
+        for (k = 0; k < 4; k++) {                         /* espuma caindo */
+            float y = 16 - fmodf(t*9 + k*7 + i*3.7f, 28);
+            rect(x+0.25f, y, x+0.65f, y+2.4f, 9.6f, RGB(225,245,255));
+        }
     }
-    quad(v(-14,3,9), v(14,3,9), v(14,-4,9), v(-14,-4,9), RGB(34,22,54));
-    for (i = -6; i <= 6; i++) {         /* ameias */
-        float x = i * 2.2f;
-        quad(v(x-0.6f,3.8f,9), v(x+0.6f,3.8f,9), v(x+0.6f,3,9), v(x-0.6f,3,9), RGB(34,22,54));
+    for (i = 0; i < 24; i++) {                            /* nevoa */
+        float x = -13 + i*1.1f, y = -4 + 0.5f*sinf(t*2+i);
+        tri(v(x-1.2f,-9,7), v(x,y,7), v(x+1.2f,-9,7), RGB(200,232,245));
     }
-    for (i = -1; i <= 1; i++) {         /* torres com janelas */
-        float x = i * 9.0f, h = i ? 7.0f : 5.5f;
-        quad(v(x-1.4f,h,8.8f), v(x+1.4f,h,8.8f), v(x+1.4f,-4,8.8f), v(x-1.4f,-4,8.8f), RGB(46,32,70));
-        tri(v(x-1.8f,h,8.7f), v(x,h+3,8.7f), v(x+1.8f,h,8.7f), RGB(90,20,40));
-        quad(v(x-0.3f,h-1,8.6f), v(x+0.3f,h-1,8.6f), v(x+0.3f,h-2.2f,8.6f), v(x-0.3f,h-2.2f,8.6f), RGB(255,170,60));
-    }
-    slab(&plats[0], 1.6f);
-    for (i = 1; i < 4; i++) slab(&plats[i], 0.45f);
-    for (i = -1; i <= 1; i += 2) {      /* pilares com fogo roxo */
-        float x = i * 8.4f, h = 2.3f + 0.2f * sinf(t * 9 + i);
-        quad(v(x-0.35f,1.6f,2.6f), v(x+0.35f,1.6f,2.6f), v(x+0.35f,0,2.6f), v(x-0.35f,0,2.6f), RGB(90,82,104));
-        tri(v(x-0.4f,1.6f,2.5f), v(x,h+0.4f,2.5f), v(x+0.4f,1.6f,2.5f), RGB(170,60,255));
+    for (i = 0; i < 4; i++) rock(&plats[i], i < 2 ? 3.5f : 1.8f);
+    for (i = 0; i < 9; i++) {                             /* folhas de palmeira */
+        float a = -0.4f + i*0.48f, x = cam_x - 5.6f;
+        tri(v(x,0.6f,-4), v(x+2.3f*cosf(a), 0.6f+1.4f*sinf(a), -4),
+            v(x+1.3f*cosf(a+0.3f), 0.6f+1.2f*sinf(a+0.3f), -4), (i&1) ? RGB(30,120,60) : RGB(60,160,70));
     }
 }
 
@@ -134,7 +139,7 @@ static void draw_vampire(const Fighter *f, float run, float attack)
 {
     int gold = f->evolution == EVOLUTION_THREE, i, s;
     int er = gold ? 255 : 230, eg = gold ? 210 : 30, eb = 30;
-    u64 lining = f->evolution == EVOLUTION_TWO ? RGB(215,20,45) : RGB(150,18,40);
+    u64 lining = team;
     u64 outer = RGB(32,18,48), trim = gold ? RGB(240,190,40) : lining;
     float step = f->grounded ? sinf(t * 11) * 0.8f * run : 0.6f;
     V none = v(0,0,0);
@@ -199,8 +204,8 @@ static void draw_aura(const Fighter *f)
     for (i = 0; i < 11; i++) {
         float x = (i - 5) * 0.23f;
         float h = 4.2f - fabsf(x) * 1.8f + sinf(t * 13 + i * 2.3f) * 0.45f;
-        tri(v(org.x+x-0.35f, org.y, org.z+0.7f), v(org.x+x*1.15f, org.y+h, org.z+0.7f),
-            v(org.x+x+0.35f, org.y, org.z+0.7f), c);
+        tri(v(org.x+0.7f*(x-0.35f), org.y, org.z+0.7f), v(org.x+0.8f*x, org.y+0.7f*h, org.z+0.7f),
+            v(org.x+0.7f*(x+0.35f), org.y, org.z+0.7f), c);
     }
 }
 
@@ -221,7 +226,7 @@ static void bats(float time_left)
 void fighter_reset(Fighter *f)
 {
     *f = (Fighter){0};
-    f->grounded = 1; f->facing = 1; f->health = 100;
+    f->x = -4.0f; f->y = 6.0f; f->facing = 1; f->health = 100;
 }
 
 void fighter_update(Fighter *f, float dt)
@@ -240,7 +245,81 @@ void fighter_update(Fighter *f, float dt)
             f->y = p->y; f->velocity_y = 0; f->grounded = 1; f->jump_count = 0;
         }
     }
-    if (f->y < -10.0f) fighter_reset(f);
+    
+}
+
+static Fighter f[4];
+static float yaw[4], atk[4], spc[4], dsh[4], stun[4], clock_left;
+static int score[4];
+
+static void box2(float x, float y, float w, float h, u64 c)
+{
+    gsKit_prim_sprite(gs, x, y, x+w, y+h, 65000, c);
+}
+static void digit(float x, float y, int n)
+{
+    static const unsigned char seg[10] = {0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F};
+    static const signed char r[7][4] = {{0,0,12,3},{9,0,3,11},{9,9,3,11},{0,17,12,3},{0,9,3,11},{0,0,3,11},{0,9,12,3}};
+    int i;
+    for (i = 0; i < 7; i++)
+        if (seg[n] & (1 << i)) box2(x+r[i][0], y+r[i][1], r[i][2], r[i][3], RGB(255,255,255));
+}
+static const u8 cor[4][3] = {{200,25,45},{240,170,20},{30,180,210},{60,190,70}};
+
+static void hud(void)
+{
+    int i, s = (int)clock_left;
+    float y = gs->Height - 56;
+    digit(284, 30, s/60); box2(302,35,3,3,RGB(255,255,255)); box2(302,43,3,3,RGB(255,255,255));
+    digit(310, 30, (s%60)/10); digit(326, 30, s%10);
+    for (i = 0; i < 4; i++) {
+        float x = 40 + i*145;
+        box2(x, y, 36, 36, RGB(cor[i][0],cor[i][1],cor[i][2]));
+        box2(x+8, y+8, 20, 24, RGB(214,202,232)); box2(x+6, y+4, 24, 9, RGB(30,20,44));
+        box2(x+11, y+17, 5, 3, RGB(200,20,20)); box2(x+20, y+17, 5, 3, RGB(200,20,20));
+        box2(x+40, y+2, 84, 9, RGB(30,30,30));
+        box2(x+42, y+4, 0.8f*f[i].health, 5, RGB(255,120,20));
+        box2(x+40, y+13, 64, 23, RGB(25,25,30));
+        if (score[i] > 9) digit(x+52, y+15, score[i]/10 % 10);
+        digit(x+68, y+15, score[i] % 10);
+    }
+}
+
+static void respawn(int i)
+{
+    fighter_reset(&f[i]);
+    f[i].x = (i & 1) ? 4.0f : -4.0f;
+    f[i].z = (i > 1) ? 0.8f : -0.5f;
+    stun[i] = atk[i] = spc[i] = dsh[i] = 0;
+}
+static void restart(void)
+{
+    int i;
+    for (i = 0; i < 4; i++) { respawn(i); score[i] = 0; }
+    clock_left = 150;
+}
+static void strike(int me, float range, int damage, int front)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        float dx = f[i].x - f[me].x, dz = f[i].z - f[me].z, d = sqrtf(dx*dx + dz*dz);
+        if (i == me || d > range || fabsf(f[i].y - f[me].y) > 1.8f) continue;
+        if (front && d > 0.4f && dx*sinf(yaw[me]) + dz*cosf(yaw[me]) < 0) continue;
+        f[i].health -= damage;
+        stun[i] = 0.3f;
+        f[i].velocity_x = dx >= 0 ? 6 : -6;
+        f[i].velocity_z = 0;
+        f[i].velocity_y = 6;
+        if (f[i].health <= 0) { score[me]++; respawn(i); }
+    }
+}
+static int ground_at(float x, float z, float y)
+{
+    int i;
+    for (i = 0; i < 4; i++)
+        if (x >= plats[i].x0 && x <= plats[i].x1 && z >= plats[i].z0 && z <= plats[i].z1 && plats[i].y <= y + 0.1f)
+            return 1;
+    return 0;
 }
 
 static void pad_init(void)
@@ -270,16 +349,16 @@ static void video_init(void)
 
 int main(void)
 {
-    Fighter f;
+    int i, j;
     u16 old = 0;
     int analog_set = 0;
-    float yaw = 2.6f, run = 0, attack = 0, special = 0, dash = 0;
+    
     const float dt = 1.0f / 60.0f;
 
     SifInitRpc(0);
     pad_init();
     video_init();
-    fighter_reset(&f);
+    restart();
 
     while (1) {
         u16 held = 0, hit = 0;
@@ -302,45 +381,72 @@ int main(void)
         if (held & PAD_RIGHT) mx = 1;
         if (held & PAD_UP) mz = 1;
         if (held & PAD_DOWN) mz = -1;
-        len = sqrtf(mx*mx + mz*mz);
-        if (len > 1) { mx /= len; mz /= len; len = 1; }
-        if (len > 0) yaw = atan2f(mx, mz);
-        run = len;
-
-        if (hit & PAD_START) fighter_reset(&f);
-        if ((hit & PAD_CROSS) && (f.grounded || f.jump_count < 2)) {
-            f.jump_count = f.grounded ? 1 : 2;
-            f.velocity_y = 11.0f;
+        if (hit & PAD_START) restart();
+        for (i = 0; i < 4 && clock_left > 0; i++) {
+            Fighter *p = &f[i];
+            float ax = mx, az = mz;
+            int jump = 0, a = 0, sp = 0, da = 0;
+            if (i == 0) {
+                jump = hit & PAD_CROSS; a = hit & PAD_SQUARE;
+                sp = hit & PAD_TRIANGLE; da = hit & PAD_R1;
+                if (hit & PAD_L1) p->evolution = (Evolution)((p->evolution + 1) % 3);
+            } else {                                /* adversarios: perseguem o mais perto */
+                float best = 1000, dx = 0, dz = 0, dy = 0;
+                for (j = 0; j < 4; j++) {
+                    float d = fabsf(f[j].x-p->x) + fabsf(f[j].y-p->y) + fabsf(f[j].z-p->z);
+                    if (j != i && d < best) { best = d; dx = f[j].x-p->x; dy = f[j].y-p->y; dz = f[j].z-p->z; }
+                }
+                ax = fabsf(dx) > 1.0f ? (dx > 0 ? 0.5f : -0.5f) : 0;
+                az = fabsf(dz) > 0.5f ? (dz > 0 ? 0.4f : -0.4f) : 0;
+                a = best < 1.6f && rand() % 40 == 0;
+                jump = (p->grounded && ((dy > 1.5f && rand() % 30 == 0) ||
+                        !ground_at(p->x + ax*1.5f, p->z, p->y))) ||
+                       (!p->grounded && p->velocity_y < -3 && !ground_at(p->x, p->z, p->y));
+            }
+            len = sqrtf(ax*ax + az*az);
+            if (len > 1) { ax /= len; az /= len; len = 1; }
+            if (stun[i] > 0) stun[i] -= dt;
+            else {
+                if (len > 0) yaw[i] = atan2f(ax, az);
+                if (i && a) yaw[i] = atan2f(ax, az + 0.001f);
+                p->velocity_x = ax * 6.0f; p->velocity_z = az * 5.0f;
+                if (jump && (p->grounded || p->jump_count < 2)) {
+                    p->jump_count = p->grounded ? 1 : 2;
+                    p->velocity_y = 12.0f;
+                }
+                if (a && atk[i] <= 0) { atk[i] = 1; strike(i, 1.8f, 10, 1); }
+                if (sp && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
+                if (da && dsh[i] <= 0) dsh[i] = 0.2f;
+                if (dsh[i] > 0) {
+                    p->velocity_x = sinf(yaw[i]) * 18.0f; p->velocity_z = cosf(yaw[i]) * 18.0f;
+                    dsh[i] -= dt;
+                }
+            }
+            fighter_update(p, dt);
+            if (p->y < -8.0f) { if (score[i] > 0) score[i]--; respawn(i); }
+            if (atk[i] > 0) atk[i] -= dt * 3.5f;
+            if (spc[i] > 0) spc[i] -= dt;
         }
-        if ((hit & PAD_SQUARE) && attack <= 0) attack = 1;
-        if ((hit & PAD_TRIANGLE) && special <= 0) special = 1.2f;
-        if ((hit & PAD_R1) && dash <= 0) dash = 0.2f;
-        if (hit & PAD_L1) f.evolution = (Evolution)((f.evolution + 1) % 3);
-
-        f.velocity_x = mx * 6.0f;
-        f.velocity_z = mz * 5.0f;
-        if (dash > 0) {
-            f.velocity_x = sinf(yaw) * 18.0f;
-            f.velocity_z = cosf(yaw) * 18.0f;
-            run = 1.4f;
-            dash -= dt;
-        }
-        fighter_update(&f, dt);
+        if (clock_left > 0) clock_left -= dt;
+        if (clock_left < 0) clock_left = 0;
         t += dt;
-        if (attack > 0) attack -= dt * 3.5f;
-        if (special > 0) special -= dt;
-        cam_x += (f.x * 0.55f - cam_x) * 0.08f;
+        cam_x += (f[0].x * 0.4f - cam_x) * 0.08f;
 
-        org = v(f.x, f.y, f.z);
-        yc = cosf(yaw); ys = sinf(yaw);
-
-        gsKit_clear(gs, RGB(14, 8, 30));
+        gsKit_clear(gs, RGB(46,54,70));
         draw_map();
-        draw_vampire(&f, run, attack > 0 ? sinf(attack * 3.1416f) : 0);
-        if (special > 0) bats(special);
+        for (i = 0; i < 4; i++) {
+            org = v(f[i].x, f[i].y, f[i].z);
+            yc = cosf(yaw[i]); ys = sinf(yaw[i]);
+            team = RGB(cor[i][0],cor[i][1],cor[i][2]);
+            draw_vampire(&f[i], fabsf(f[i].velocity_x) + fabsf(f[i].velocity_z) > 0.5f,
+                         atk[i] > 0 ? sinf(atk[i] * 3.1416f) : 0);
+            if (spc[i] > 0) bats(spc[i]);
+        }
+        org = v(f[0].x, f[0].y, f[0].z);
         gs->PrimAlphaEnable = GS_SETTING_ON;
-        draw_aura(&f);
+        draw_aura(&f[0]);
         gs->PrimAlphaEnable = GS_SETTING_OFF;
+        hud();
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
     }
