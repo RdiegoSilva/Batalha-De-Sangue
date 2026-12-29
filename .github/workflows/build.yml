@@ -3,27 +3,49 @@ name: Build Chapolin PS2
 
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container:
+      image: ps2dev/ps2dev:latest
 
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Instalar make
+      - name: Configurar PS2SDK
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make git cmake build-essential
+          export PS2DEV=/usr/local/ps2dev
+          export PS2SDK=$PS2DEV/ps2sdk
+          export GSKIT=$PS2DEV/gsKit
+          export PATH=$PATH:$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PS2SDK/bin
+          echo "PS2DEV=$PS2DEV" >> $GITHUB_ENV
+          echo "PS2SDK=$PS2SDK" >> $GITHUB_ENV
+          echo "GSKIT=$GSKIT" >> $GITHUB_ENV
+          echo "$PS2DEV/bin" >> $GITHUB_PATH
+          echo "$PS2DEV/ee/bin" >> $GITHUB_PATH
+          echo "$PS2DEV/iop/bin" >> $GITHUB_PATH
+          echo "$PS2DEV/dvp/bin" >> $GITHUB_PATH
+          echo "$PS2SDK/bin" >> $GITHUB_PATH
 
-      - name: Configurar PS2DEV
+      - name: Verificar SDK
         run: |
-          git clone https://github.com/ps2dev/ps2dev.git "$HOME/ps2dev"
-          echo "PS2DEV=$HOME/ps2dev" >> $GITHUB_ENV
+          test -f "$PS2SDK/samples/Makefile.eeglobal"
+          test -f "$PS2SDK/samples/Makefile.pref"
+          echo "PS2SDK encontrado!"
 
-      - name: Compilar
+      - name: Compilar jogo
         run: |
           make clean
           make
+
+      - name: Publicar ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chapolin-PS2
+          path: |
+            **/*.elf
+          if-no-files-found: error
