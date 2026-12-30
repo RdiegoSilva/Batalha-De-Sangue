@@ -80,36 +80,49 @@ static u64 lit(int r, int g, int b, float nx, float ny, float nz)
     r *= k; g *= k; b *= k;
     return RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
 }
-/* membro arredondado: cilindro afunilado de 8 lados com luz suave */
+/* senos prontos: evita milhares de sinf/cosf por quadro */
+static const float CS[9] = {1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0, 0.7071f, 1};
+static const float SN[9] = {0, 0.7071f, 1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0};
+static const float LC[5] = {0, 0.7071f, 1, 0.7071f, 0};
+static const float LS[5] = {-1, -0.7071f, 0, 0.7071f, 1};
+
+static V rot(float x, float y, float z, V pv, float c, float s)
+{
+    y -= pv.y; z -= pv.z;
+    return v(x, pv.y + y*c - z*s, pv.z + y*s + z*c);
+}
+/* membro arredondado de 6 lados */
 static void block(float x, float z, float y0, float y1, float w0, float d0,
                   float w1, float d1, V pv, float a, int r, int g, int b)
 {
-    float e = ink ? 0.06f : 0.0f;
+    static const float C[7] = {1, 0.5f, -0.5f, -1, -0.5f, 0.5f, 1};
+    static const float S[7] = {0, 0.866f, 0.866f, 0, -0.866f, -0.866f, 0};
+    float e = ink ? 0.06f : 0.0f, c = cosf(a), sn = sinf(a);
+    V top = rot(x, y1+e, z, pv, c, sn);
+    u64 up = lit(r,g,b,0,1,0);
     int i;
-    for (i = 0; i < 8; i++) {
-        float m = i*0.7854f, n = m + 0.7854f;
-        float c0 = cosf(m), s0 = sinf(m), c1 = cosf(n), s1 = sinf(n);
-        V A = swing(v(x+(w1*1.15f+e)*c0, y1+e, z+(d1*1.15f+e)*s0), pv, a);
-        V B = swing(v(x+(w1*1.15f+e)*c1, y1+e, z+(d1*1.15f+e)*s1), pv, a);
-        V C = swing(v(x+(w0*1.15f+e)*c1, y0-e, z+(d0*1.15f+e)*s1), pv, a);
-        V D = swing(v(x+(w0*1.15f+e)*c0, y0-e, z+(d0*1.15f+e)*s0), pv, a);
-        u64 k0 = lit(r,g,b,c0,0,s0), k1 = lit(r,g,b,c1,0,s1);
-        gtri(WI(A), WI(B), WI(C), k0, k1, k1);
-        gtri(WI(A), WI(C), WI(D), k0, k1, k0);
-        ltri(swing(v(x,y1+e,z),pv,a), A, B, lit(r,g,b,0,1,0));
+    for (i = 0; i < 6; i++) {
+        V A = rot(x+(w1*1.15f+e)*C[i],   y1+e, z+(d1*1.15f+e)*S[i],   pv, c, sn);
+        V B = rot(x+(w1*1.15f+e)*C[i+1], y1+e, z+(d1*1.15f+e)*S[i+1], pv, c, sn);
+        V E = rot(x+(w0*1.15f+e)*C[i+1], y0-e, z+(d0*1.15f+e)*S[i+1], pv, c, sn);
+        V D = rot(x+(w0*1.15f+e)*C[i],   y0-e, z+(d0*1.15f+e)*S[i],   pv, c, sn);
+        u64 k0 = lit(r,g,b,C[i],0,S[i]), k1 = lit(r,g,b,C[i+1],0,S[i+1]);
+        V wa = WI(A), we = WI(E);
+        gtri(wa, WI(B), we, k0, k1, k1);
+        gtri(wa, we, WI(D), k0, k1, k0);
+        ltri(top, A, B, up);
     }
 }
-/* esfera com luz suave (cabeca e cabelo) */
 static void ball(float y, float z, float rx, float ry, float rz, int r, int g, int b)
 {
     int i, j, k;
     if (ink) { rx += 0.07f; ry += 0.07f; rz += 0.07f; }
-    for (j = 0; j < 6; j++)
-        for (i = 0; i < 10; i++) {
+    for (j = 0; j < 4; j++)
+        for (i = 0; i < 8; i++) {
             V p[4]; u64 c[4];
             for (k = 0; k < 4; k++) {
-                float u = (i + (k==1||k==2)) * 0.6283f, q = (j + (k>1)) * 0.5236f - 1.5708f;
-                float nx = cosf(q)*cosf(u), ny = sinf(q), nz = cosf(q)*sinf(u);
+                int u = i + (k==1||k==2), q = j + (k>1);
+                float nx = LC[q]*CS[u], ny = LS[q], nz = LC[q]*SN[u];
                 p[k] = WI(v(rx*nx, y + ry*ny, z + rz*nz));
                 c[k] = lit(r,g,b,nx,ny,nz);
             }
@@ -159,8 +172,8 @@ static void draw_map(void)
         if (i == 6 || i == 7 || i == 24 || i == 25) continue;        /* frestas de rocha */
         gquad(v(x,18,9.8f), v(x+1.02f,18,9.8f), v(x+1.02f,-14,9.8f), v(x,-14,9.8f),
               (i&1) ? RGB(150,215,240) : RGB(190,235,250), (i&1) ? RGB(30,80,130) : RGB(50,110,160));
-        for (k = 0; k < 4; k++) {                         /* espuma caindo */
-            float y = 16 - fmodf(t*9 + k*7 + i*3.7f, 28);
+        for (k = 0; k < 2; k++) {                         /* espuma caindo */
+            float y = 16 - fmodf(t*9 + k*14 + i*3.7f, 28);
             rect(x+0.25f, y, x+0.65f, y+2.4f, 9.6f, RGB(225,245,255));
         }
     }
@@ -547,7 +560,7 @@ int main(void)
             org = v(f[i].x, f[i].y, f[i].z);
             yc = cosf(yaw[i]); ys = sinf(yaw[i]);
             team = RGB(cor[i][0],cor[i][1],cor[i][2]);
-            for (ink = 1; ink >= 0; ink--)
+            for (ink = (i == 0); ink >= 0; ink--)
                 draw_vampire(&f[i], fabsf(f[i].velocity_x) > 0.5f,
                              atk[i] > 0 ? sinf(atk[i] * 3.1416f) : 0);
             ink = 0;
