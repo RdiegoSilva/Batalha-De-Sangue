@@ -17,6 +17,8 @@ static struct padButtonStatus pad;
 static float cam_x = 0.0f, t = 0.0f;
 /* transformacao do personagem: posicao e giro */
 static u64 team;
+static int ink; /* 1 = desenhando o contorno */
+#define GLOW(r,g,b,a) GS_SETREG_RGBAQ(r,g,b,a,0)
 static V org; static float yc = 1.0f, ys = 0.0f;
 
 static V v(float x, float y, float z) { V p = {x, y, z}; return p; }
@@ -58,7 +60,8 @@ static V W(float x, float y, float z)
 {
     return v(org.x + 0.7f*(x * yc + z * ys), org.y + 0.7f*y, org.z - 0.7f*(x * ys - z * yc));
 }
-static void ltri(V a, V b, V c, u64 col) { tri(W(a.x,a.y,a.z), W(b.x,b.y,b.z), W(c.x,c.y,c.z), col); }
+static V WI(V p) { V q = W(p.x, p.y, p.z); if (ink) q.z += 0.3f; return q; }
+static void ltri(V a, V b, V c, u64 col) { tri(WI(a), WI(b), WI(c), ink ? RGB(8,4,14) : col); }
 static void lquad(V a, V b, V c, V d, u64 col) { ltri(a, b, c, col); ltri(a, c, d, col); }
 
 /* gira em torno do pivo no eixo X (balanco de bracos e pernas) */
@@ -68,25 +71,50 @@ static V swing(V p, V pv, float a)
     return v(p.x, pv.y + y * cosf(a) - z * sinf(a), pv.z + y * sinf(a) + z * cosf(a));
 }
 
-/* bloco afunilado: base (y0) e topo (y1) com larguras diferentes */
+/* cor com luz pela normal local (nx,ny,nz) */
+static u64 lit(int r, int g, int b, float nx, float ny, float nz)
+{
+    float k = 0.85f - 0.3f*(nx*yc + nz*ys) + 0.35f*ny - 0.45f*(nz*yc - nx*ys);
+    if (ink) return RGB(8,4,14);
+    if (k < 0.45f) k = 0.45f;
+    r *= k; g *= k; b *= k;
+    return RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+}
+/* membro arredondado: cilindro afunilado de 8 lados com luz suave */
 static void block(float x, float z, float y0, float y1, float w0, float d0,
                   float w1, float d1, V pv, float a, int r, int g, int b)
 {
-    static const int f[6][4] = {{0,1,2,3},{4,5,6,7},{0,1,5,4},{3,2,6,7},{0,3,7,4},{1,2,6,5}};
-    static const float light[6] = {0.55f, 1.15f, 1.0f, 0.65f, 0.75f, 0.9f};
-    V p[8];
+    float e = ink ? 0.06f : 0.0f;
     int i;
     for (i = 0; i < 8; i++) {
-        int top = i > 3, k = i & 3;
-        float w = top ? w1 : w0, d = top ? d1 : d0;
-        p[i] = swing(v(x + ((k == 1 || k == 2) ? w : -w), top ? y1 : y0,
-                       z + (k < 2 ? d : -d)), pv, a);
+        float m = i*0.7854f, n = m + 0.7854f;
+        float c0 = cosf(m), s0 = sinf(m), c1 = cosf(n), s1 = sinf(n);
+        V A = swing(v(x+(w1*1.15f+e)*c0, y1+e, z+(d1*1.15f+e)*s0), pv, a);
+        V B = swing(v(x+(w1*1.15f+e)*c1, y1+e, z+(d1*1.15f+e)*s1), pv, a);
+        V C = swing(v(x+(w0*1.15f+e)*c1, y0-e, z+(d0*1.15f+e)*s1), pv, a);
+        V D = swing(v(x+(w0*1.15f+e)*c0, y0-e, z+(d0*1.15f+e)*s0), pv, a);
+        u64 k0 = lit(r,g,b,c0,0,s0), k1 = lit(r,g,b,c1,0,s1);
+        gtri(WI(A), WI(B), WI(C), k0, k1, k1);
+        gtri(WI(A), WI(C), WI(D), k0, k1, k0);
+        ltri(swing(v(x,y1+e,z),pv,a), A, B, lit(r,g,b,0,1,0));
     }
-    for (i = 0; i < 6; i++) {
-        int cr = r * light[i], cg = g * light[i], cb = b * light[i];
-        lquad(p[f[i][0]], p[f[i][1]], p[f[i][2]], p[f[i][3]],
-              RGB(cr > 255 ? 255 : cr, cg > 255 ? 255 : cg, cb > 255 ? 255 : cb));
-    }
+}
+/* esfera com luz suave (cabeca e cabelo) */
+static void ball(float y, float z, float rx, float ry, float rz, int r, int g, int b)
+{
+    int i, j, k;
+    if (ink) { rx += 0.07f; ry += 0.07f; rz += 0.07f; }
+    for (j = 0; j < 6; j++)
+        for (i = 0; i < 10; i++) {
+            V p[4]; u64 c[4];
+            for (k = 0; k < 4; k++) {
+                float u = (i + (k==1||k==2)) * 0.6283f, q = (j + (k>1)) * 0.5236f - 1.5708f;
+                float nx = cosf(q)*cosf(u), ny = sinf(q), nz = cosf(q)*sinf(u);
+                p[k] = WI(v(rx*nx, y + ry*ny, z + rz*nz));
+                c[k] = lit(r,g,b,nx,ny,nz);
+            }
+            gtri(p[0],p[1],p[2], c[0],c[1],c[2]); gtri(p[0],p[2],p[3], c[0],c[2],c[3]);
+        }
 }
 
 /* ---------- MAPA: ilhas de pedra na cachoeira ---------- */
@@ -185,10 +213,9 @@ static void draw_vampire(const Fighter *f, float run, float attack)
         ltri(v(s*0.5f,2.65f,0), v(s*0.92f,3.05f,-0.08f), v(s*0.5f,2.4f,0), RGB(205,190,222));
     }
     /* cabeca grande (estilo chibi) */
-    block(0,0.02f, 1.98f,2.4f, 0.24f,0.26f, 0.52f,0.45f, none,0, 214,202,232);
-    block(0,0.02f, 2.4f,3.0f, 0.52f,0.45f, 0.46f,0.4f, none,0, 214,202,232);
-    block(0,-0.14f, 2.9f,3.3f, 0.57f,0.44f, 0.3f,0.3f, none,0, 30,20,44);     /* cabelo */
-    block(0,-0.42f, 2.2f,2.95f, 0.4f,0.12f, 0.55f,0.15f, none,0, 30,20,44);
+    ball(2.6f, 0.02f, 0.52f,0.56f,0.46f, 222,208,236);
+    ball(2.94f,-0.12f, 0.57f,0.4f,0.5f, 44,30,66);     /* cabelo */
+    block(0,-0.42f, 2.2f,2.95f, 0.3f,0.1f, 0.45f,0.14f, none,0, 40,26,60);
     ltri(v(-0.45f,2.98f,0.47f), v(0.45f,2.98f,0.47f), v(0,2.7f,0.5f), RGB(30,20,44)); /* bico de viuva */
     ltri(v(-0.3f,3.2f,0.2f), v(0.15f,3.62f,0.35f), v(0.4f,3.15f,0.2f), RGB(48,32,70)); /* topete */
     for (s = -1; s <= 1; s += 2) {
@@ -209,30 +236,49 @@ static void draw_vampire(const Fighter *f, float run, float attack)
     }
 }
 
-static void draw_aura(const Fighter *f)
+/* ---------- EFEITOS (brilho aditivo) ---------- */
+static void disc(float x, float y, float z, float rx, float ry, u64 in, u64 out)
 {
-    u64 c = f->evolution == EVOLUTION_BASIC ? GS_SETREG_RGBAQ(110,30,255,0x30,0)
-          : f->evolution == EVOLUTION_TWO   ? GS_SETREG_RGBAQ(255,20,50,0x30,0)
-                                            : GS_SETREG_RGBAQ(255,190,20,0x38,0);
     int i;
-    for (i = 0; i < 11; i++) {
-        float x = (i - 5) * 0.23f;
-        float h = 4.2f - fabsf(x) * 1.8f + sinf(t * 13 + i * 2.3f) * 0.45f;
-        tri(v(org.x+0.7f*(x-0.35f), org.y, org.z+0.7f), v(org.x+0.8f*x, org.y+0.7f*h, org.z+0.7f),
-            v(org.x+0.7f*(x+0.35f), org.y, org.z+0.7f), c);
+    for (i = 0; i < 12; i++) {
+        float a = i*0.5236f, n = a + 0.5236f;
+        gtri(v(x,y,z), v(x+rx*cosf(a), y+ry*sinf(a), z), v(x+rx*cosf(n), y+ry*sinf(n), z), in, out, out);
     }
 }
-
+static void draw_aura(const Fighter *f)
+{
+    int two = f->evolution == EVOLUTION_TWO, r = two ? 255 : 255, g = two ? 30 : 190, b = two ? 60 : 30, i;
+    disc(f->x, f->y+1.3f, 0.6f, 1.8f, 2.4f, GLOW(r,g,b,0x40), GLOW(r,g,b,0));
+    for (i = 0; i < 13; i++) {
+        float x = (i-6)*0.16f, p = fmodf(t*2.5f + i*0.37f, 1.0f);
+        float h = 3.6f - fabsf(x)*1.6f + sinf(t*13 + i*2.3f)*0.5f;
+        gtri(v(f->x+x-0.25f, f->y, 0.5f), v(f->x+x*1.4f, f->y+h, 0.5f), v(f->x+x+0.25f, f->y, 0.5f),
+             GLOW(r,g,b,0x50), GLOW(r,g,b,0), GLOW(r,g,b,0x50));
+        disc(f->x + x*1.3f, f->y + p*3.5f, -0.6f, 0.08f, 0.14f, GLOW(255,255,200,(int)(0x70*(1-p))), GLOW(r,g,b,0));
+    }
+}
+static void slash(const Fighter *f, float dir, float k)
+{
+    int i;
+    for (i = 0; i < 10; i++) {
+        float a = 1.9f - i*0.32f*(1.3f-k), n = a - 0.32f*(1.3f-k);
+        int al = 0x80 - i*12 > 0 ? 0x10 + i*11 : 0x10;
+        V A = v(f->x+dir*2.0f*cosf(a), f->y+1.1f+1.7f*sinf(a), -0.7f), B = v(f->x+dir*2.0f*cosf(n), f->y+1.1f+1.7f*sinf(n), -0.7f);
+        V C = v(f->x+dir*1.1f*cosf(n), f->y+1.1f+0.9f*sinf(n), -0.7f), D = v(f->x+dir*1.1f*cosf(a), f->y+1.1f+0.9f*sinf(a), -0.7f);
+        gtri(A, B, C, GLOW(230,210,255,al), GLOW(230,210,255,al), GLOW(120,40,255,0));
+        gtri(A, C, D, GLOW(230,210,255,al), GLOW(120,40,255,0), GLOW(120,40,255,0));
+    }
+}
 static void bats(float time_left)
 {
     int i;
-    for (i = 0; i < 16; i++) {
-        float a = i * 0.79f + t * 4, r = 1.2f + (1.2f - time_left) * 4 + (i % 3) * 0.5f;
-        V p = v(org.x + cosf(a)*r, org.y + 1.5f + sinf(a*1.7f)*1.3f, org.z + sinf(a)*r*0.4f);
-        float w = 0.25f + 0.2f * sinf(t * 25 + i);
-        u64 c = RGB(150,70,230);
-        tri(p, v(p.x-0.55f, p.y+w, p.z), v(p.x-0.2f, p.y-0.15f, p.z), c);
-        tri(p, v(p.x+0.55f, p.y+w, p.z), v(p.x+0.2f, p.y-0.15f, p.z), c);
+    for (i = 0; i < 18; i++) {
+        float a = i*0.7f + t*5, r = 1.0f + (1.2f-time_left)*3 + (i%3)*0.4f;
+        V p = v(org.x + cosf(a)*r, org.y + 1.3f + sinf(a*1.7f)*1.2f, sinf(a)*r*0.4f - 0.5f);
+        float w = 0.2f + 0.2f*sinf(t*25 + i);
+        disc(p.x, p.y, p.z, 0.45f, 0.45f, GLOW(150,50,255,0x45), GLOW(150,50,255,0));
+        tri(p, v(p.x-0.55f,p.y+w,p.z), v(p.x-0.2f,p.y-0.18f,p.z), GLOW(190,120,255,0x80));
+        tri(p, v(p.x+0.55f,p.y+w,p.z), v(p.x+0.2f,p.y-0.18f,p.z), GLOW(190,120,255,0x80));
     }
 }
 
@@ -265,6 +311,23 @@ void fighter_update(Fighter *f, float dt)
 static Fighter f[4];
 static float yaw[4], atk[4], spc[4], dsh[4], stun[4], clock_left;
 static int score[4];
+static float form[4];              /* tempo restante transformado */
+#define ORBS 5
+static const float orb[ORBS][2] = {{-6,0.9f},{-2,0.9f},{4,0.9f},{3,4.7f},{-5.6f,3.9f}};
+static float orb_wait[ORBS];
+static struct { float x, y, life; } fx[8];
+static int fx_next;
+static void burst(float x, float y)
+{
+    fx[fx_next].x = x; fx[fx_next].y = y; fx[fx_next].life = 0.4f;
+    fx_next = (fx_next + 1) % 8;
+}
+static void transform(int i)
+{
+    if (f[i].energy < 100 || f[i].evolution == EVOLUTION_THREE) return;
+    f[i].evolution = (Evolution)(f[i].evolution + 1);
+    f[i].energy = 0; form[i] = 15; burst(f[i].x, f[i].y + 1.2f);
+}
 
 static void box2(float x, float y, float w, float h, u64 c)
 {
@@ -308,6 +371,8 @@ static void hud(void)
         box2(x+40, y+2, 84, 9, RGB(30,30,30));
         box2(x+42, y+4, 0.8f*f[i].health, 5, RGB(255,120,20));
         box2(x+40, y+13, 64, 23, RGB(25,25,30));
+        box2(x+40, y+39, 84, 8, RGB(30,30,30));
+        box2(x+42, y+41, 0.8f*f[i].energy, 4, (f[i].energy >= 100 && fmodf(t,0.3f) < 0.15f) ? RGB(255,255,255) : RGB(30,140,255));
         if (score[i] > 9) digit(x+52, y+15, score[i]/10 % 10);
         digit(x+68, y+15, score[i] % 10);
     }
@@ -318,7 +383,7 @@ static void respawn(int i)
     fighter_reset(&f[i]);
     f[i].x = (i & 1) ? 3.0f + i : -3.0f - i;
     f[i].z = 0; yaw[i] = (i & 1) ? -2.1f : 2.1f;
-    stun[i] = atk[i] = spc[i] = dsh[i] = 0;
+    stun[i] = atk[i] = spc[i] = dsh[i] = form[i] = 0;
 }
 static void restart(void)
 {
@@ -333,7 +398,8 @@ static void strike(int me, float range, int damage, int front)
         float dx = f[i].x - f[me].x, dz = f[i].z - f[me].z, d = sqrtf(dx*dx + dz*dz);
         if (i == me || d > range || fabsf(f[i].y - f[me].y) > 1.8f) continue;
         if (front && d > 0.4f && dx*sinf(yaw[me]) + dz*cosf(yaw[me]) < 0) continue;
-        f[i].health -= damage;
+        f[i].health -= damage + 5*f[me].evolution;
+        burst(f[i].x, f[i].y + 1.3f);
         stun[i] = 0.3f;
         f[i].velocity_x = dx >= 0 ? 6 : -6;
         f[i].velocity_z = 0;
@@ -360,7 +426,7 @@ static void pad_init(void)
 
 static void video_init(void)
 {
-    gs = gsKit_init_global_custom(1024 * 1024, 256 * 1024);
+    gs = gsKit_init_global_custom(3 * 1024 * 1024, 256 * 1024);
     gs->PSM = GS_PSM_CT24;
     gs->PSMZ = GS_PSMZ_16S;
     gs->DoubleBuffering = GS_SETTING_ON;
@@ -415,7 +481,7 @@ int main(void)
             if (i == 0) {
                 jump = hit & PAD_CROSS; a = hit & PAD_SQUARE;
                 sp = hit & PAD_TRIANGLE; da = hit & PAD_R1;
-                if (hit & PAD_L1) p->evolution = (Evolution)((p->evolution + 1) % 3);
+                if (hit & PAD_L1) transform(i);
             } else {                                /* adversarios: perseguem o mais perto */
                 float best = 1000, dx = 0, dz = 0, dy = 0;
                 for (j = 0; j < 4; j++) {
@@ -425,6 +491,14 @@ int main(void)
                 ax = fabsf(dx) > 1.0f ? (dx > 0 ? 0.5f : -0.5f) : 0;
                 az = 0; (void)dz;
                 a = best < 1.6f && rand() % 40 == 0;
+                sp = p->evolution && best < 3 && rand() % 90 == 0;
+                transform(i);
+                for (j = 0; j < ORBS; j++) {      /* busca bolinhas proximas */
+                    float d = fabsf(orb[j][0]-p->x) + fabsf(orb[j][1]-p->y);
+                    if (orb_wait[j] <= 0 && p->energy < 100 && d < best*0.8f) {
+                        best = d; ax = orb[j][0] > p->x ? 0.5f : -0.5f; dy = orb[j][1] - p->y - 1;
+                    }
+                }
                 jump = (p->grounded && ((dy > 1.5f && rand() % 30 == 0) ||
                         !ground_at(p->x + ax*1.5f, p->z, p->y))) ||
                        (!p->grounded && p->velocity_y < -3 && !ground_at(p->x, p->z, p->y));
@@ -441,7 +515,7 @@ int main(void)
                     p->velocity_y = 12.0f;
                 }
                 if (a && atk[i] <= 0) { atk[i] = 1; strike(i, 1.8f, 10, 1); }
-                if (sp && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
+                if (sp && p->evolution && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
                 if (da && dsh[i] <= 0) dsh[i] = 0.2f;
                 if (dsh[i] > 0) {
                     p->velocity_x = sinf(yaw[i]) * 18.0f; p->velocity_z = 0;
@@ -449,6 +523,12 @@ int main(void)
                 }
             }
             fighter_update(p, dt);
+            for (j = 0; j < ORBS; j++)
+                if (orb_wait[j] <= 0 && fabsf(orb[j][0]-p->x) < 0.8f && fabsf(orb[j][1]-p->y-0.9f) < 1.2f) {
+                    p->energy = p->energy + 25 > 100 ? 100 : p->energy + 25;
+                    orb_wait[j] = 6; burst(orb[j][0], orb[j][1]);
+                }
+            if (form[i] > 0 && (form[i] -= dt) <= 0) p->evolution = EVOLUTION_BASIC;
             if (p->y < -8.0f) { if (score[i] > 0) score[i]--; respawn(i); }
             if (atk[i] > 0) atk[i] -= dt * 3.5f;
             if (spc[i] > 0) spc[i] -= dt;
@@ -458,20 +538,41 @@ int main(void)
         t += dt;
         cam_x += (f[0].x * 0.4f - cam_x) * 0.08f;
 
-        gsKit_clear(gs, RGB(46,54,70));
+        for (j = 0; j < ORBS; j++) if (orb_wait[j] > 0) orb_wait[j] -= dt;
+
+        gsKit_clear(gs, RGB(20,24,42));
         draw_map();
         for (i = 0; i < 4; i++) {
             shadow(&f[i]);
             org = v(f[i].x, f[i].y, f[i].z);
             yc = cosf(yaw[i]); ys = sinf(yaw[i]);
             team = RGB(cor[i][0],cor[i][1],cor[i][2]);
-            draw_vampire(&f[i], fabsf(f[i].velocity_x) + fabsf(f[i].velocity_z) > 0.5f,
-                         atk[i] > 0 ? sinf(atk[i] * 3.1416f) : 0);
+            for (ink = 1; ink >= 0; ink--)
+                draw_vampire(&f[i], fabsf(f[i].velocity_x) > 0.5f,
+                             atk[i] > 0 ? sinf(atk[i] * 3.1416f) : 0);
+            ink = 0;
+        }
+        gs->PrimAlphaEnable = GS_SETTING_ON;
+        for (i = 0; i < 3; i++)                   /* raios de luz */
+            gtri(v(-9+i*7,14,6), v(-13+i*7,-6,6), v(-9.5f+i*7,-6,6), GLOW(180,220,255,0x28), GLOW(180,220,255,0), GLOW(180,220,255,0));
+        for (j = 0; j < ORBS; j++) if (orb_wait[j] <= 0) {
+            float y = orb[j][1] + 0.18f*sinf(t*3 + j), p = 0.55f + 0.08f*sinf(t*8 + j);
+            disc(orb[j][0], y, -0.3f, p, p, GLOW(40,150,255,0x80), GLOW(20,60,255,0));
+            disc(orb[j][0], y, -0.4f, 0.22f, 0.22f, GLOW(255,255,255,0x80), GLOW(60,180,255,0x60));
+        }
+        for (i = 0; i < 4; i++) {
+            org = v(f[i].x, f[i].y, f[i].z);
+            if (f[i].evolution) draw_aura(&f[i]);
+            if (atk[i] > 0) slash(&f[i], sinf(yaw[i]) > 0 ? 1 : -1, atk[i]);
             if (spc[i] > 0) bats(spc[i]);
         }
-        org = v(f[0].x, f[0].y, f[0].z);
-        gs->PrimAlphaEnable = GS_SETTING_ON;
-        draw_aura(&f[0]);
+        for (j = 0; j < 8; j++) if (fx[j].life > 0) {
+            float k = 1 - fx[j].life/0.4f;
+            int al = (int)(0x80*(1-k));
+            disc(fx[j].x, fx[j].y, -0.8f, 0.4f+2*k, 0.4f+2*k, GLOW(255,240,180,al), GLOW(255,120,20,0));
+            disc(fx[j].x, fx[j].y, -0.9f, 3*k, 0.15f, GLOW(255,255,255,al), GLOW(255,255,255,0));
+            fx[j].life -= dt;
+        }
         gs->PrimAlphaEnable = GS_SETTING_OFF;
         hud();
         gsKit_queue_exec(gs);
