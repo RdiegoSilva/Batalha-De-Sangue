@@ -26,7 +26,7 @@ static V v(float x, float y, float z) { V p = {x, y, z}; return p; }
 /* camera: olha para +z, um pouco inclinada para baixo */
 static int project(V p, float *sx, float *sy, int *sz)
 {
-    float rx = p.x - cam_x, ry = p.y - 7.5f, rz = p.z + 21.0f;
+    float rx = p.x - cam_x, ry = p.y - 9.0f, rz = p.z + 27.0f;
     float d = rz * 0.969f - ry * 0.247f;
     float up = ry * 0.969f + rz * 0.247f;
     if (d < 1.0f) return 0;
@@ -183,7 +183,7 @@ static void draw_map(void)
     }
     for (i = 0; i < 4; i++) rock(&plats[i], i < 2 ? 3.5f : 1.8f);
     for (i = 0; i < 9; i++) {                             /* folhas de palmeira */
-        float a = -0.4f + i*0.48f, x = cam_x - 8.6f;
+        float a = -0.4f + i*0.48f, x = cam_x - 11.0f;
         tri(v(x,0.6f,-4), v(x+2.3f*cosf(a), 0.6f+1.4f*sinf(a), -4),
             v(x+1.3f*cosf(a+0.3f), 0.6f+1.2f*sinf(a+0.3f), -4), (i&1) ? RGB(30,120,60) : RGB(60,160,70));
     }
@@ -323,7 +323,7 @@ void fighter_update(Fighter *f, float dt)
 
 static Fighter f[4];
 static float yaw[4], atk[4], spc[4], dsh[4], stun[4], clock_left;
-static int score[4];
+static int score[4], guard[4], paused, item, dif = 1, help;
 static float form[4];              /* tempo restante transformado */
 #define ORBS 5
 static const float orb[ORBS][2] = {{-6,0.9f},{-2,0.9f},{4,0.9f},{3,4.7f},{-5.6f,3.9f}};
@@ -334,6 +334,16 @@ static void burst(float x, float y)
 {
     fx[fx_next].x = x; fx[fx_next].y = y; fx[fx_next].life = 0.4f;
     fx_next = (fx_next + 1) % 8;
+}
+#define DROPS 16
+static struct { float x, y, vx, vy, life; } drop[DROPS];
+static int drop_next;
+static void spill(float x, float y)
+{
+    int i = drop_next;
+    drop_next = (drop_next + 1) % DROPS;
+    drop[i].x = x; drop[i].y = y + 1.2f;
+    drop[i].vx = (rand() % 81 - 40) / 10.0f; drop[i].vy = 7.0f; drop[i].life = 8.0f;
 }
 static void transform(int i)
 {
@@ -397,11 +407,13 @@ static void respawn(int i)
     f[i].x = (i & 1) ? 3.0f + i : -3.0f - i;
     f[i].z = 0; yaw[i] = (i & 1) ? -2.1f : 2.1f;
     stun[i] = atk[i] = spc[i] = dsh[i] = form[i] = 0;
+    guard[i] = 0;
 }
 static void restart(void)
 {
     int i;
     for (i = 0; i < 4; i++) { respawn(i); score[i] = 0; }
+    for (i = 0; i < DROPS; i++) drop[i].life = 0;
     clock_left = 150;
 }
 static void strike(int me, float range, int damage, int front)
@@ -411,8 +423,14 @@ static void strike(int me, float range, int damage, int front)
         float dx = f[i].x - f[me].x, dz = f[i].z - f[me].z, d = sqrtf(dx*dx + dz*dz);
         if (i == me || d > range || fabsf(f[i].y - f[me].y) > 1.8f) continue;
         if (front && d > 0.4f && dx*sinf(yaw[me]) + dz*cosf(yaw[me]) < 0) continue;
+        if (guard[i]) {
+            f[i].health = f[i].health > 2 ? f[i].health - 2 : 1;
+            burst(f[i].x, f[i].y + 1.3f);
+            continue;
+        }
         f[i].health -= damage + 5*f[me].evolution;
         burst(f[i].x, f[i].y + 1.3f);
+        spill(f[i].x, f[i].y);
         stun[i] = 0.3f;
         f[i].velocity_x = dx >= 0 ? 6 : -6;
         f[i].velocity_z = 0;
@@ -427,6 +445,38 @@ static int ground_at(float x, float z, float y)
         if (x >= plats[i].x0 && x <= plats[i].x1 && z >= plats[i].z0 && z <= plats[i].z1 && plats[i].y <= y + 0.1f)
             return 1;
     return 0;
+}
+
+/* letras 3x5 (A-Z), uma linha por digito octal */
+static void text(float x, float y, const char *s, u64 c)
+{
+    static const unsigned short L[26] = {
+        025755,065656,034443,065556,074647,074644,034553,055755,072227,011152,055655,044447,057755,
+        065555,025552,065644,025573,065655,034216,072222,055557,055552,055775,055255,055222,071247};
+    int i;
+    for (; *s; s++, x += 16)
+        if ((*s >= 'A' && *s <= 'Z') || *s == '1')
+            for (i = 0; i < 15; i++)
+                if ((*s == '1' ? 026227 : L[*s - 'A']) & (1 << (14 - i))) box2(x + (i%3)*4, y + (i/3)*4, 4, 4, c);
+}
+static void menu(void)
+{
+    static const char *nome[3] = {"FACIL", "NORMAL", "DIFICIL"};
+    static const char *ajuda[7] = {"X BATE", "TRIANGULO PULA", "QUADRADO DASH", "BOLA SUPER FINAL",
+                                   "R1 TRANSFORMA", "L1 DEFESA", "X VOLTA"};
+    static const char *op[4] = {"CONTINUAR", "REINICIAR", "DIFICULDADE", "CONTROLES"};
+    int i;
+    box2(150, 80, 340, 270, RGB(150,60,220));
+    box2(154, 84, 332, 262, RGB(18,10,32));
+    if (help) {
+        for (i = 0; i < 7; i++) text(180, 100 + i*34, ajuda[i], RGB(255,255,255));
+        return;
+    }
+    text(272, 102, "PAUSA", RGB(255,200,40));
+    for (i = 0; i < 4; i++)
+        text(210, 150 + i*40, op[i], i == item ? RGB(255,200,40) : RGB(170,160,190));
+    box2(184, 154 + item*40, 12, 12, RGB(255,200,40));
+    text(252, 312, nome[dif], RGB(120,200,255));
 }
 
 static void pad_init(void)
@@ -486,15 +536,30 @@ int main(void)
         }
         if (held & PAD_LEFT) mx = -1;
         if (held & PAD_RIGHT) mx = 1;
-                        if (hit & PAD_START) restart();
-        for (i = 0; i < 4 && clock_left > 0; i++) {
+                        if (hit & PAD_START) { paused = !paused; item = 0; help = 0; }
+        else if (paused) {
+            if (help) { if (hit & PAD_CROSS) help = 0; }
+            else {
+                if (hit & PAD_UP) item = (item + 3) % 4;
+                if (hit & PAD_DOWN) item = (item + 1) % 4;
+                if (hit & PAD_CROSS) {
+                    if (item == 0) paused = 0;
+                    if (item == 1) { restart(); paused = 0; }
+                    if (item == 2) dif = (dif + 1) % 3;
+                    if (item == 3) help = 1;
+                }
+            }
+            hit = 0;
+        }
+        for (i = 0; i < 4 && clock_left > 0 && !paused; i++) {
             Fighter *p = &f[i];
             float ax = mx, az = 0;
             int jump = 0, a = 0, sp = 0, da = 0;
             if (i == 0) {
-                jump = hit & PAD_CROSS; a = hit & PAD_SQUARE;
-                sp = hit & PAD_TRIANGLE; da = hit & PAD_R1;
-                if (hit & PAD_L1) transform(i);
+                jump = hit & PAD_TRIANGLE; a = hit & PAD_CROSS;
+                sp = hit & PAD_CIRCLE; da = hit & PAD_SQUARE;
+                guard[0] = (held & PAD_L1) && p->grounded;
+                if (hit & PAD_R1) transform(i);
             } else {                                /* adversarios: perseguem o mais perto */
                 float best = 1000, dx = 0, dz = 0, dy = 0;
                 for (j = 0; j < 4; j++) {
@@ -503,8 +568,9 @@ int main(void)
                 }
                 ax = fabsf(dx) > 1.0f ? (dx > 0 ? 0.5f : -0.5f) : 0;
                 az = 0; (void)dz;
-                a = best < 1.6f && rand() % 40 == 0;
-                sp = p->evolution && best < 3 && rand() % 90 == 0;
+                a = best < 1.6f && rand() % (70 - 28*dif) == 0;
+                guard[i] = dif && p->grounded && atk[0] > 0 && best < 2.2f && ((int)(t*2) + i) % (4 - dif) == 0;
+                sp = p->evolution == EVOLUTION_THREE && best < 3 && rand() % 90 == 0;
                 transform(i);
                 for (j = 0; j < ORBS; j++) {      /* busca bolinhas proximas */
                     float d = fabsf(orb[j][0]-p->x) + fabsf(orb[j][1]-p->y);
@@ -518,6 +584,7 @@ int main(void)
             }
             len = sqrtf(ax*ax + az*az);
             if (len > 1) { ax /= len; az /= len; len = 1; }
+            if (guard[i]) { ax = 0; jump = a = sp = da = 0; }
             if (stun[i] > 0) stun[i] -= dt;
             else {
                 if (ax != 0) yaw[i] = ax > 0 ? 2.1f : -2.1f;
@@ -528,7 +595,7 @@ int main(void)
                     p->velocity_y = 12.0f;
                 }
                 if (a && atk[i] <= 0) { atk[i] = 1; strike(i, 1.8f, 10, 1); }
-                if (sp && p->evolution && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
+                if (sp && p->evolution == EVOLUTION_THREE && spc[i] <= 0) { spc[i] = 1.2f; strike(i, 3.5f, 25, 0); }
                 if (da && dsh[i] <= 0) dsh[i] = 0.2f;
                 if (dsh[i] > 0) {
                     p->velocity_x = sinf(yaw[i]) * 18.0f; p->velocity_z = 0;
@@ -546,12 +613,31 @@ int main(void)
             if (atk[i] > 0) atk[i] -= dt * 3.5f;
             if (spc[i] > 0) spc[i] -= dt;
         }
-        if (clock_left > 0) clock_left -= dt;
+        if (clock_left > 0 && !paused) clock_left -= dt;
         if (clock_left < 0) clock_left = 0;
-        t += dt;
+        if (!paused) t += dt;
         cam_x += (f[0].x * 0.4f - cam_x) * 0.08f;
 
-        for (j = 0; j < ORBS; j++) if (orb_wait[j] > 0) orb_wait[j] -= dt;
+        for (j = 0; j < ORBS; j++) if (orb_wait[j] > 0 && !paused) orb_wait[j] -= dt;
+        for (j = 0; j < DROPS && !paused && clock_left > 0; j++) if (drop[j].life > 0) {
+            float old = drop[j].y;
+            int k;
+            drop[j].life -= dt;
+            drop[j].vy -= 18.0f * dt;
+            drop[j].x += drop[j].vx * dt;
+            drop[j].y += drop[j].vy * dt;
+            for (k = 0; k < 4; k++)                 /* pousa na plataforma */
+                if (drop[j].vy < 0 && drop[j].x >= plats[k].x0 && drop[j].x <= plats[k].x1 &&
+                    old >= plats[k].y + 0.4f && drop[j].y <= plats[k].y + 0.4f) {
+                    drop[j].y = plats[k].y + 0.4f; drop[j].vy = 0; drop[j].vx = 0;
+                }
+            if (drop[j].y < -8.0f) drop[j].life = 0;
+            for (i = 0; i < 4 && drop[j].life > 0 && drop[j].life < 7.6f; i++)
+                if (f[i].energy < 100 && fabsf(drop[j].x-f[i].x) < 0.8f && fabsf(drop[j].y-f[i].y-0.9f) < 1.2f) {
+                    f[i].energy = f[i].energy + 10 > 100 ? 100 : f[i].energy + 10;
+                    drop[j].life = 0;
+                }
+        }
 
         gsKit_clear(gs, RGB(20,24,42));
         draw_map();
@@ -578,16 +664,22 @@ int main(void)
             if (f[i].evolution) draw_aura(&f[i]);
             if (atk[i] > 0) slash(&f[i], sinf(yaw[i]) > 0 ? 1 : -1, atk[i]);
             if (spc[i] > 0) bats(spc[i]);
+            if (guard[i]) disc(f[i].x, f[i].y+1.2f, -0.8f, 1.2f, 1.6f, GLOW(120,200,255,0x10), GLOW(120,200,255,0x70));
+        }
+        for (j = 0; j < DROPS; j++) if (drop[j].life > 0) {
+            disc(drop[j].x, drop[j].y, -0.5f, 0.4f, 0.4f, GLOW(40,150,255,0x80), GLOW(20,60,255,0));
+            disc(drop[j].x, drop[j].y, -0.6f, 0.14f, 0.14f, GLOW(255,255,255,0x80), GLOW(60,180,255,0x60));
         }
         for (j = 0; j < 8; j++) if (fx[j].life > 0) {
             float k = 1 - fx[j].life/0.4f;
             int al = (int)(0x80*(1-k));
             disc(fx[j].x, fx[j].y, -0.8f, 0.4f+2*k, 0.4f+2*k, GLOW(255,240,180,al), GLOW(255,120,20,0));
             disc(fx[j].x, fx[j].y, -0.9f, 3*k, 0.15f, GLOW(255,255,255,al), GLOW(255,255,255,0));
-            fx[j].life -= dt;
+            if (!paused) fx[j].life -= dt;
         }
         gs->PrimAlphaEnable = GS_SETTING_OFF;
         hud();
+        if (paused) menu();
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
     }
