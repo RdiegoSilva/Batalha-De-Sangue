@@ -1,43 +1,22 @@
-# CHAPOLIN COLORADO: ARENA DE COMBATE — base PS2
+# Chapolin Arena PS2 - pacote atualizado
 
-Projeto inicial homebrew para PlayStation 2, preparado para compilar pelo GitHub Actions usando a imagem `ps2dev/ps2dev`.
+## O que foi alterado
+- Estrutura organizada em `src/` e `include/`, conforme o Makefile.
+- Proporcoes compactas estilo arena de luta PS2: corpo reduzido e cabeca ligeiramente ampliada, sem alterar a posicao dos pes no chao.
+- Makefile com verificacao de `PS2SDK` e inclusoes pelo caminho do SDK.
+- Workflow do GitHub Actions sem `apt-get` dentro do container PS2DEV.
 
-> **Estado atual:** protótipo de inicialização e leitura básica do controle. Ainda não é um jogo 3D completo: renderizador, modelos 3D, animações, câmera, colisões e sistema de combate serão implementados nas próximas etapas.
+## Compilar
+O ambiente precisa ter PS2SDK e gsKit instalados e as variaveis `PS2DEV`, `PS2SDK` e `GSKIT` configuradas.
 
-## Como gerar o ELF pelo GitHub
+```sh
+make clean
+make
+```
 
-1. Crie um repositório no GitHub.
-2. Extraia este ZIP e envie **o conteúdo da pasta** para a raiz do repositório (incluindo a pasta oculta `.github`).
-3. Faça `Commit changes`.
-4. Abra a aba **Actions** no GitHub.
-5. Entre em **Build Chapolin PS2 ELF** e aguarde o workflow terminar.
-6. Em **Artifacts**, baixe `chapolin-arena-ps2-elf`.
-7. Extraia o ZIP do artifact. O arquivo gerado será `chapolin_arena.elf`.
+O ELF esperado e `chapolin_arena.elf`.
 
-Também é possível iniciar a compilação manualmente em Actions → Build Chapolin PS2 ELF → Run workflow.
+## Observacao
+O workflow verifica os caminhos padrao `/usr/local/ps2dev`. Se a imagem `ps2dev/ps2dev` usada no runner tiver o SDK instalado em outro prefixo, a etapa `Verify PS2 toolchain` vai falhar de forma explicita; ajuste as tres variaveis `PS2DEV`, `PS2SDK` e `GSKIT` ao prefixo real da imagem.
 
-## Estrutura
-
-- `.github/workflows/build.yml`: compilação automática no GitHub Actions.
-- `src/main.c`: entrada do programa e inicialização do controle.
-- `include/game.h`: estruturas do lutador e das três evoluções.
-- `Makefile`: configuração de compilação EE pelo PS2SDK.
-- `assets/models/`: modelos 3D (ainda vazio).
-- `assets/textures/`: texturas (ainda vazio).
-
-## Identidade visual planejada
-
-- Básica: uniforme vermelho/amarelo e efeitos roxos.
-- Evolução 2: uniforme vermelho/amarelo e efeitos vermelhos.
-- Evolução 3: corpo dourado, escudo do peito vermelho e efeitos dourados.
-
-## Controles planejados
-
-- Analógico/direcional: movimentação.
-- X: pulo e duplo pulo.
-- Quadrado: marreta biônica.
-- Triângulo: corneta paralisadora.
-- R1: dash.
-- L1: evolução.
-
-Os controles e a jogabilidade ainda precisam ser implementados e testados no hardware/emulador.
+A alteracao visual foi aplicada ao renderizador procedural existente. Nao foram adicionados arquivos de modelos externos nem uma malha nova do Chapolin.
